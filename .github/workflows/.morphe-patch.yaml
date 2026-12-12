@@ -108,6 +108,19 @@ jobs:
                 sleep 2
               done
 
+          - name: Start CloudflareBypassForScraping
+            shell: bash
+            run: |
+              docker run -d --name cloudflarebypass -p 8000:8000 ghcr.io/sarperavci/cloudflarebypassforscraping:latest
+              echo "[*] Waiting for CloudflareBypassForScraping to start..."
+              for i in $(seq 1 30); do
+                if curl -s http://localhost:8000/ > /dev/null 2>&1; then
+                 echo "[+] CloudflareBypassForScraping is ready."
+                 break
+                fi
+                sleep 2
+              done
+
           - id: patcher
             name: Download patcher
             uses: ./.github/actions/gh-download-asset
@@ -134,7 +147,11 @@ jobs:
           JSTDOUT=$(java -jar ${{ steps.patcher.outputs.file }} list-versions --prerelease \
             --patches=${{ steps.patches.outputs.file }} \
             --filter-package-names=${{ inputs.package-id }})
-          VERSIONS=$(echo -e "$JSTDOUT" | head -n -1 | tail -n +3)
+          VERSIONS=$(echo -e "$JSTDOUT" | head -n -1 | tail -n +4)
+          echo -e "$JSTDOUT"
+          echo -e "\n"
+
+          echo -e "grepped:"
           echo -e "$VERSIONS"
           echo -e "\n"
 
