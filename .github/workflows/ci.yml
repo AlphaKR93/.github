@@ -104,11 +104,10 @@ jobs:
           with:
             repository: 'gz83/thorium'
             pre-release: true
-        - id: flatpak-thunderbird
-          if: github.event_name != 'workflow_dispatch' || inputs.to-patch == 'all' || inputs.to-patch == 'flatpak-thunderbird-beta'
-          name: Check new release (Thunderbird)
-          run:
-            node scripts/flatpak/mozilla.mjs thunderbird beta linux amd64 en-US >> $GITHUB_OUTPUT
+        - id: flatpak-claude
+          if: github.event_name != 'workflow_dispatch' || inputs.to-patch == 'all' || inputs.to-patch == 'flatpak-claude'
+          name: Check new release (Claude Desktop)
+          run: node scripts/flatpak/claude.mjs >> $GITHUB_OUTPUT
         - id: flatpak-beeper
           if: github.event_name != 'workflow_dispatch' || inputs.to-patch == 'all' || inputs.to-patch == 'flatpak-beeper'
           name: Check new release (Beeper Nightly)
@@ -199,19 +198,19 @@ jobs:
       check-key: beeper
       check-value: ${{ fromJSON(needs.check.outputs.flatpak-beeper || '{}').fingerprint }}
 
-  build-flatpak-thunderbird-beta:
+  build-flatpak-claude:
     needs: check
     if: >-
-      inputs.to-patch == 'flatpak-thunderbird-beta' ||
-      fromJSON(needs.check.outputs.flatpak-thunderbird || '{}').fingerprint != fromJSON(needs.check.outputs.flatpak || '{}').thunderbird
-    name: Build Thunderbird (Beta)
+      inputs.to-patch == 'flatpak-claude' ||
+      fromJSON(needs.check.outputs.flatpak-claude || '{}').fingerprint != fromJSON(needs.check.outputs.flatpak || '{}').claude
+    name: Build Claude Desktop
     uses: ./.github/workflows/.flatpak-build.yaml
     secrets: inherit
     with:
-      id: org.mozilla.ThunderbirdBeta
-      file-type: tar.xz
-      download-uri: ${{ fromJSON(needs.check.outputs.flatpak-thunderbird || '{}').download_uri }}
+      id: com.anthropic.Claude
+      file-type: deb
+      download-uri: ${{ fromJSON(needs.check.outputs.flatpak-claude || '{}').download_uri }}
       download-type: direct
-      main-extra-data-filename: thunderbird.tar.xz
-      check-key: thunderbird
-      check-value: ${{ fromJSON(needs.check.outputs.flatpak-thunderbird || '{}').fingerprint }}
+      main-extra-data-filename: claude-desktop.deb
+      check-key: claude
+      check-value: ${{ fromJSON(needs.check.outputs.flatpak-claude || '{}').fingerprint }}
