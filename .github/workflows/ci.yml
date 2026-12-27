@@ -84,7 +84,7 @@ jobs:
           name: Check new patch RVX (Anddea)
           uses: ./actions/check-updates
           with:
-            repository: anddea/revanced-patches
+            repository: lavinhoque33/revanced-patches
             release-file: 'youtube-rvx_anddea-beta.apk'
             target-file: '^.*\.(jar|rvp|mpp)$'
             pre-release: true
@@ -125,7 +125,7 @@ jobs:
     with:
       name: 'youtube-rvx_anddea-beta'
       package-id: 'com.google.android.youtube'
-      patches-repo: 'anddea/revanced-patches'
+      patches-repo: 'lavinhoque33/revanced-patches'
       patches-beta: true
       patcher-repo: 'MorpheApp/morphe-cli'
       patcher-beta: true
@@ -140,7 +140,7 @@ jobs:
       name: 'youtube_music-rvx_anddea-beta'
       arch: 'arm64-v8a'
       package-id: 'com.google.android.apps.youtube.music'
-      patches-repo: 'anddea/revanced-patches'
+      patches-repo: 'lavinhoque33/revanced-patches'
       patches-beta: true
       patcher-repo: 'MorpheApp/morphe-cli'
       patcher-beta: true
