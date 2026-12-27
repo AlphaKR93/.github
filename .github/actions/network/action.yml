@@ -45,7 +45,7 @@ runs:
           await github.rest.actions.createWorkflowDispatch({
             owner: context.repo.owner,
             repo: context.repo.repo,
-            workflow_id: ${{ inputs.workflow_id }},
+            workflow_id: "${{ inputs.workflow_id }}",
             ref: context.ref,
             inputs: { run_id: context.runId },
           });
