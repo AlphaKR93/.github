@@ -1,0 +1,62 @@
+# $schema: https://www.schemastore.org/github-action.json
+
+name: Check for Discord updates
+description: Check whether the latest Discord version (highest version code) differs from the one last released.
+inputs:
+  token:
+    description: The GitHub token.
+    default: ${{ github.token }}
+    required: true
+  tracker-url:
+    description: Discord version tracker
+    required: true
+    default: https://tracker.vendetta.rocks
+  release-file:
+    description: Release asset holding the version code last built. Used as a marker.
+    required: true
+  tag-name:
+    description: Tag of the release holding the marker
+    required: true
+    default: latest
+outputs:
+  result:
+    description: Whether Discord was updated
+    value: ${{ steps.run.outputs.result }}
+
+runs:
+  using: composite
+  steps:
+    - id: run
+      uses: actions/github-script@v9
+      env:
+        TRACKER_URL: ${{ inputs.tracker-url }}
+        MARKER: ${{ inputs.release-file }}
+        TAG_NAME: ${{ inputs.tag-name }}
+      with:
+        github-token: ${{ inputs.token }}
+        result-encoding: string
+        script: |
+          const { TRACKER_URL, MARKER, TAG_NAME } = process.env;
+
+          const index = await fetch(`${TRACKER_URL}/tracker/index`);
+          if (!index.ok) throw new Error(`Could not fetch the Discord version index: ${index.status}`);
+          const latest = String(Math.max(...Object.values((await index.json()).latest)));
+
+          let current = "";
+          try {
+            const { data: release } = await github.rest.repos.getReleaseByTag({ ...context.repo, tag: TAG_NAME });
+            const asset = release.assets.find((asset) => asset.name === MARKER);
+            if (asset) {
+              const { data } = await github.request("GET /repos/{owner}/{repo}/releases/assets/{asset_id}", {
+                ...context.repo,
+                asset_id: asset.id,
+                headers: { accept: "application/octet-stream" },
+              });
+              current = Buffer.from(data).toString().trim();
+            }
+          } catch (error) {
+            core.warning(`Could not read the marker ${MARKER}: ${error.message}`);
+          }
+
+          core.info(`Current: ${current || "(none)"}, latest: ${latest}`);
+          return String(current !== latest);

@@ -1,0 +1,27 @@
+[
+    {
+        "patches": {
+            "Change app name": {
+                "enabled": true,
+                "options": {
+                    "appName": "Valenced"
+                }
+            },
+            "Enable debugging": {
+                "enabled": false
+            },
+            "Change package name": {
+                "enabled": true,
+                "options": {
+                    "packageName": "app.valenced"
+                }
+            },
+            "Valenced icon": {
+                "enabled": true
+            },
+            "Valenced": {
+                "enabled": true
+            }
+        }
+    }
+]

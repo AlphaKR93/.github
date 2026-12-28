@@ -1,0 +1,272 @@
+# schema: https://www.schemastore.org/github-workflow.json
+
+name: Patch Android Application (Reseam)
+
+on:
+  workflow_call:
+    inputs:
+      name:
+        type: string
+        required: true
+        description: 'Name of the output file'
+      package-id:
+        type: string
+        required: true
+        description: 'Package ID of the app'
+      arch:
+        type: string
+        required: false
+        default: ''
+        description: 'ABI to keep native libraries of (e.g. arm64-v8a)'
+      dpi:
+        type: string
+        required: false
+        default: ''
+      min-sdk:
+        type: string
+        required: false
+        default: ''
+
+      patches-repo:
+        type: string
+        required: true
+        description: 'Repository to download patches from'
+      patches-file:
+        type: string
+        required: false
+        description: 'Regular expression to filter patches file name'
+        default: '.*\.reseam'
+      patches-beta:
+        type: boolean
+        required: false
+        description: 'Whether to use beta version of patches'
+        default: false
+      options:
+        type: string
+        required: false
+        description: 'Path to the patch selection/options JSON file'
+        default: ''
+      unsafe-useLatestVersionFromSources:
+        type: boolean
+        required: false
+        description: 'Whether to use latest version from sources, even if the patches do not support it'
+        default: false
+
+      apkmirror:
+        type: string
+        required: false
+        description: '<publisher-id>/<app-category>/<template>'
+      discord:
+        type: boolean
+        required: false
+        description: 'Whether to download from the Discord version tracker instead of APKMirror'
+        default: false
+      module-repo:
+        type: string
+        required: false
+        description: 'Repository to download the module APK from (Discord only)'
+        default: ''
+      module-file:
+        type: string
+        required: false
+        description: 'Regular expression to filter module file name'
+        default: 'app-release\.apk'
+      tracker-url:
+        type: string
+        required: false
+        description: 'Discord version tracker (Discord only)'
+        default: 'https://tracker.vendetta.rocks'
+
+    secrets:
+      OP_SERVICE_ACCOUNT_TOKEN:
+        required: true
+      OP_ENTRY_TARGET_SPECIFIC:
+        required: true
+
+permissions:
+  contents: write
+jobs:
+  patch:
+    name: Patch (Reseam)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/network
+
+      - # noinspection YAMLSchemaValidation
+        parallel:
+          - if: inputs.apkmirror != ''
+            name: Start oss-invisible/playwright
+            uses: ./.github/actions/setup-invpw
+
+          - id: cli
+            name: Download Reseam CLI
+            uses: ./.github/actions/gh-download-asset
+            with:
+              repository: Reseam/reseam
+              file: reseam-linux-x64
+
+          - id: patches
+            name: Download patches
+            uses: ./.github/actions/gh-download-asset
+            with:
+              repository: ${{ inputs.patches-repo }}
+              file: ${{ inputs.patches-file }}
+              pre-release: ${{ inputs.patches-beta }}
+
+          - if: inputs.discord
+            name: Set up JDK
+            uses: actions/setup-java@v5.4.0
+            with:
+              distribution: zulu
+              java-version: 25
+
+          - id: editor
+            if: inputs.discord
+            name: Download APKEditor
+            uses: ./.github/actions/gh-download-asset
+            with:
+              repository: REAndroid/APKEditor
+              file: 'APKEditor-.*\.jar'
+
+          - id: module
+            if: inputs.discord
+            name: Download module
+            uses: ./.github/actions/gh-download-asset
+            with:
+              repository: ${{ inputs.module-repo }}
+              file: ${{ inputs.module-file }}
+
+      - id: bundle
+        name: Inspect patches
+        run: |
+          chmod +x ${{ steps.cli.outputs.file }}
+          ${{ steps.cli.outputs.file }} bundle list ${{ steps.patches.outputs.file }} --json > catalog.json
+          echo "signer=$(jq -r '.bundles[0].public_key' catalog.json)" >> $GITHUB_OUTPUT
+
+          VERSIONS=$(jq -r --arg pkg '${{ inputs.package-id }}' '
+            [.patches[] | (.compatibility.packages // [])[] | select(.package == $pkg) | .versions[]] | unique | .[]
+          ' catalog.json)
+          echo -e "supported versions:\n$VERSIONS"
+
+          VERSION=$(echo -e "$VERSIONS" | sort -V | tail -1)
+          VERSION=${VERSION%% *}
+          # Discord is always the latest one, which the patches are not made for
+          if [[ '${{ inputs.discord }}' == 'true' || '${{ inputs.unsafe-useLatestVersionFromSources }}' == 'true' ]]; then
+            VERSION=''
+            echo "ignore-versions=--ignore-versions" >> $GITHUB_OUTPUT
+          fi
+          echo "Using supported latest version: $VERSION"
+          echo "version=$VERSION" >> $GITHUB_OUTPUT
+
+      - id: apkmirror-path
+        if: inputs.apkmirror != ''
+        name: Parse APKMirror path
+        run: |
+          echo "publisher-id=$(echo '${{ inputs.apkmirror }}' | cut -d '/' -f 1)" >> $GITHUB_OUTPUT
+          echo "app-category=$(echo '${{ inputs.apkmirror }}' | cut -d '/' -f 2)" >> $GITHUB_OUTPUT
+          echo "template=$(echo '${{ inputs.apkmirror }}' | cut -d '/' -f 3)" >> $GITHUB_OUTPUT
+
+      - id: apkmirror
+        if: inputs.apkmirror != ''
+        name: Download files from APKMirror
+        uses: ./actions/download-apkmirror
+        with:
+          publisher-id: ${{ steps.apkmirror-path.outputs.publisher-id }}
+          app-category: ${{ steps.apkmirror-path.outputs.app-category }}
+          template: ${{ steps.apkmirror-path.outputs.template }}
+          apk-name: ${{ steps.apkmirror-path.outputs.app-category }}
+          version: ${{ steps.bundle.outputs.version }}
+          version-excepts: ''
+          arch: ${{ inputs.arch }}
+          dpi: ${{ inputs.dpi }}
+          min-sdk: ${{ inputs.min-sdk }}
+          unsafe-dangerouslyUseLatestVersionFromApkMirror: ${{ inputs.unsafe-useLatestVersionFromSources }}
+
+      - id: discord
+        if: inputs.discord
+        name: Download files from Discord version tracker
+        uses: ./.github/actions/download-discord
+        with:
+          tracker-url: ${{ inputs.tracker-url }}
+
+      - id: merge
+        if: inputs.discord
+        name: Merge Discord splits
+        run: |
+          java -jar ${{ steps.editor.outputs.file }} m -i ${{ steps.discord.outputs.path }} -o discord.apk
+
+      - name: Retrieve secrets from 1Password
+        id: keystore
+        uses: 1password/load-secrets-action@v4
+        with:
+          export-env: false
+        env:
+          OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
+          KEYSTORE: ${{ secrets.OP_ENTRY_TARGET_SPECIFIC }}/signing/keyStore
+          KEYSTORE_LOCATION: ${{ secrets.OP_ENTRY_TARGET_SPECIFIC }}/global/reseam
+          GH_DIR: ${{ secrets.OP_ENTRY_TARGET_SPECIFIC }}/keystroke/directory
+          GH_GIT: ${{ secrets.OP_ENTRY_TARGET_SPECIFIC }}/keystroke/repository
+          GH_REF: ${{ secrets.OP_ENTRY_TARGET_SPECIFIC }}/keystroke/ref
+          GH_PAT: ${{ secrets.OP_ENTRY_TARGET_SPECIFIC }}/keystroke/PAT
+
+      - name: Checkout Keystore
+        uses: actions/checkout@v7
+        with:
+          token: ${{ steps.keystore.outputs.GH_PAT }}
+          repository: ${{ steps.keystore.outputs.GH_GIT }}
+          ref: ${{ steps.keystore.outputs.GH_REF }}
+          path: ${{ steps.keystore.outputs.GH_DIR }}
+          submodules: true
+          persist-credentials: false
+
+      - id: patch
+        name: Patch
+        env:
+          RESEAM_KEYSTORE_PASSWORD: ${{ steps.keystore.outputs.KEYSTORE }}
+          KEYSTORE_LOCATION: ${{ steps.keystore.outputs.KEYSTORE_LOCATION }}
+        run: |
+          ARGS=()
+          OUTPUT='${{ inputs.name }}.apk'
+          if [[ '${{ inputs.discord }}' == 'true' ]]; then
+            INPUT='discord.apk'
+            ARGS+=(--option "Valenced.module=${{ steps.module.outputs.file }}")
+            echo '${{ steps.discord.outputs.code }}' > '${{ inputs.name }}.version'
+          else
+            INPUT='${{ steps.apkmirror.outputs.file }}'
+          fi
+          if [[ -n '${{ inputs.arch }}' ]]; then ARGS+=(--abi '${{ inputs.arch }}'); fi
+
+          if [[ -n '${{ inputs.options }}' ]]; then
+            # Selection and options of patches the bundle knows about; others are skipped
+            mapfile -t SELECTION < <(jq -r --slurpfile catalog catalog.json '
+              $catalog[0] as $catalog
+              | (if type == "array" then .[] else . end) | (.patches // {}) | to_entries[] | .key as $patch
+              | select($catalog.patches | any(.name == $patch or .id == $patch))
+              | (select(.value.enabled == true) | "--enable", $patch),
+                (select(.value.enabled == false) | "--disable", $patch),
+                ((.value.options // {}) | to_entries[]
+                  | select(.value != null)
+                  | select(.key as $key | $catalog.patches
+                    | any((.name == $patch or .id == $patch) and any(.options[]?; .key == $key)))
+                  | "--option", "\($patch).\(.key)=\(.value | tostring)")
+            ' '${{ inputs.options }}')
+            ARGS+=("${SELECTION[@]}")
+          fi
+
+          ${{ steps.cli.outputs.file }} patch "$INPUT" \
+            --bundle ${{ steps.patches.outputs.file }} \
+            --trust ${{ steps.bundle.outputs.signer }} \
+            --keystore "$KEYSTORE_LOCATION" \
+            ${{ steps.bundle.outputs.ignore-versions }} \
+            "${ARGS[@]}" \
+            --output "$OUTPUT"
+          echo "file=$OUTPUT" >> $GITHUB_OUTPUT
+
+      - name: Release
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: latest
+          files: |
+            ${{ steps.patch.outputs.file }}
+            ${{ inputs.name }}.version

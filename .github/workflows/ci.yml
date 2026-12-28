@@ -18,6 +18,9 @@ on:
           - 'all'
           - 'youtube-rvx_anddea-beta'
           - 'youtube_music-rvx_anddea-beta'
+          - 'youtube-rvx_anddea'
+          - 'youtube_music-rvx_anddea'
+          - 'discord-valenced'
           - 'photomath'
           - 'flatpak-thorium'
           - 'flatpak-beeper'
@@ -32,6 +35,8 @@ jobs:
     runs-on: ubuntu-slim
     outputs:
       rvx-anddea-beta: ${{ steps.rvx-anddea-beta.outputs.result }}
+      rvx-anddea: ${{ steps.rvx-anddea.outputs.result }}
+      valenced: ${{ steps.valenced.outputs.result }}
       rvx-devanced: ${{ steps.rvx-devanced.outputs.result }}
       flatpak: ${{ steps.flatpak.outputs.current }}
       flatpak-thorium: ${{ steps.flatpak-thorium.outputs.tag }}
@@ -88,6 +93,22 @@ jobs:
             release-file: 'youtube-rvx_anddea-beta.apk'
             target-file: '^.*\.(jar|rvp|mpp)$'
             pre-release: true
+        - id: rvx-anddea
+          if: >-
+            github.event_name != 'workflow_dispatch' || inputs.to-patch == 'all' ||
+            inputs.to-patch == 'youtube-rvx_anddea' || inputs.to-patch == 'youtube_music-rvx_anddea'
+          name: Check new patch RVX (Anddea)
+          uses: ./actions/check-updates
+          with:
+            repository: anddea/revanced-patches
+            release-file: 'youtube-rvx_anddea.apk'
+            target-file: '^rvx-patches\.reseam$'
+        - id: valenced
+          if: github.event_name != 'workflow_dispatch' || inputs.to-patch == 'all' || inputs.to-patch == 'discord-valenced'
+          name: Check new Discord version
+          uses: ./.github/actions/check-discord
+          with:
+            release-file: 'discord-valenced.version'
         - id: rvx-devanced
           if: github.event_name != 'workflow_dispatch' || inputs.to-patch == 'all' || inputs.to-patch == 'photomath'
           name: Check new patch RVX (DeVanced)
@@ -145,6 +166,46 @@ jobs:
       patcher-repo: 'MorpheApp/morphe-cli'
       patcher-beta: true
       apkmirror: 'google-inc/youtube-music/youtube-music-{version}-release'
+
+  patch-youtube-rvx_anddea:
+    needs: check
+    if: needs.check.outputs.rvx-anddea == 'true' || inputs.to-patch == 'youtube-rvx_anddea'
+    name: Patch YouTube (anddea/revanced-extended)
+    uses: ./.github/workflows/.reseam-patch.yaml
+    secrets: inherit
+    with:
+      name: 'youtube-rvx_anddea'
+      package-id: 'com.google.android.youtube'
+      patches-repo: 'anddea/revanced-patches'
+      options: 'static/revanced/options/youtube-rvx_anddea-beta.json'
+      apkmirror: 'google-inc/youtube/youtube-{version}-release'
+  patch-youtube_music-rvx_anddea:
+    needs: check
+    if: needs.check.outputs.rvx-anddea == 'true' || inputs.to-patch == 'youtube_music-rvx_anddea'
+    name: Patch YouTube Music (anddea/revanced-extended)
+    uses: ./.github/workflows/.reseam-patch.yaml
+    secrets: inherit
+    with:
+      name: 'youtube_music-rvx_anddea'
+      arch: 'arm64-v8a'
+      package-id: 'com.google.android.apps.youtube.music'
+      patches-repo: 'anddea/revanced-patches'
+      options: 'static/revanced/options/youtube_music-rvx_anddea-beta.json'
+      apkmirror: 'google-inc/youtube-music/youtube-music-{version}-release'
+
+  patch-discord-valenced:
+    needs: check
+    if: needs.check.outputs.valenced == 'true' || inputs.to-patch == 'discord-valenced'
+    name: Patch Discord (Valenced)
+    uses: ./.github/workflows/.reseam-patch.yaml
+    secrets: inherit
+    with:
+      name: 'discord-valenced'
+      arch: 'arm64-v8a'
+      package-id: 'com.discord'
+      patches-repo: 'Valenced/valenced'
+      discord: true
+      module-repo: 'Valenced/valenced'
 
   patch-photomath_devanced:
     needs: check

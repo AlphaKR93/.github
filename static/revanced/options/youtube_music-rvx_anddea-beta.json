@@ -130,7 +130,7 @@
         "GmsCore support": {
             "enabled": true,
             "options": {
-                "gmsCoreVendorGroupId": "app.revanced",
+                "gmsCoreVendorGroupId": "app.morphe",
                 "checkGmsCore": true,
                 "disableCoreServices": false,
                 "packageNameYouTube": "anddea.youtube",

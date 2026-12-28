@@ -1,0 +1,61 @@
+# $schema: https://www.schemastore.org/github-action.json
+
+name: Download Discord from Vendetta Tracker
+description: Download the latest Discord Android release (highest version code) as arm64-v8a/en-US splits merged into one APK.
+inputs:
+  tracker-url:
+    description: Discord version tracker
+    required: true
+    default: https://tracker.vendetta.rocks
+  path:
+    description: Directory to download the splits to
+    required: true
+    default: discord
+outputs:
+  path:
+    description: The path to the directory holding the downloaded splits
+    value: ${{ steps.run.outputs.result }}
+  code:
+    description: The version code of the downloaded Discord
+    value: ${{ steps.run.outputs.code }}
+  version:
+    description: The version name of the downloaded Discord
+    value: ${{ steps.run.outputs.version }}
+
+runs:
+  using: composite
+  steps:
+    - id: run
+      uses: actions/github-script@v9
+      env:
+        INPUT_PATH: ${{ inputs.path }}
+        TRACKER_URL: ${{ inputs.tracker-url }}
+      with:
+        result-encoding: string
+        script: |
+          const { createWriteStream } = await import("node:fs");
+          const { mkdir } = await import("node:fs/promises");
+          const { Readable } = await import("node:stream");
+          const { pipeline } = await import("node:stream/promises");
+          const { INPUT_PATH, TRACKER_URL } = process.env;
+
+          // Version code is "<major><type: 0 stable, 1 beta, 2 alpha><minor, 2 digits>", e.g. 358015 is 358.15 Stable.
+          const types = ["Stable", "Beta", "Alpha"];
+          const toName = (code) => `${code.slice(0, -3)}.${Number(code.slice(-2))} - ${types[code.at(-3)]}`;
+
+          const index = await fetch(`${TRACKER_URL}/tracker/index`);
+          if (!index.ok) throw new Error(`Could not fetch the Discord version index: ${index.status}`);
+          const code = String(Math.max(...Object.values((await index.json()).latest)));
+          core.info(`Using Discord ${toName(code)} (${code})`);
+
+          await mkdir(INPUT_PATH, { recursive: true });
+          for (const split of ["base", "config.en", "config.arm64_v8a", "config.xxhdpi"]) {
+            const response = await fetch(`${TRACKER_URL}/tracker/download/${code}/${split}`);
+            if (!response.ok) throw new Error(`Could not download ${split} of ${code}: ${response.status}`);
+            core.info(`Writing ${split}.apk to ${INPUT_PATH}`);
+            await pipeline(Readable.fromWeb(response.body), createWriteStream(`${INPUT_PATH}/${split}.apk`));
+          }
+
+          core.setOutput("code", code);
+          core.setOutput("version", toName(code));
+          return INPUT_PATH;
