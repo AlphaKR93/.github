@@ -244,7 +244,9 @@ jobs:
               | select($catalog.patches | any(.name == $patch or .id == $patch))
               | (select(.value.enabled == true) | "--enable", $patch),
                 (select(.value.enabled == false) | "--disable", $patch),
-                ((.value.options // {}) | to_entries[]
+                (select(.value.enabled == true or (.value.enabled == null and ($catalog.patches
+                    | any((.name == $patch or .id == $patch) and .enabled_by_default))))
+                  | (.value.options // {}) | to_entries[]
                   | select(.value != null)
                   | select(.key as $key | $catalog.patches
                     | any((.name == $patch or .id == $patch) and any(.options[]?; .key == $key)))
