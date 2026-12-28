@@ -55,6 +55,7 @@ jobs:
       - uses: ./.github/actions/network
 
       - name: Retrieve secrets from 1Password
+        if: github.event_name != 'workflow_dispatch' || inputs.to-patch == 'all' || startsWith(inputs.to-patch, 'flatpak')
         id: keystore
         uses: 1password/load-secrets-action@v4
         with:
@@ -66,6 +67,7 @@ jobs:
           GH_PAT: ${{ secrets.OP_ENTRY_FLATPAK_GENERIC }}/credential
 
       - name: Checkout Flatpak Version Metadata
+        if: github.event_name != 'workflow_dispatch' || inputs.to-patch == 'all' || startsWith(inputs.to-patch, 'flatpak')
         uses: actions/checkout@v7
         with:
           token: ${{ steps.keystore.outputs.GH_PAT }}
@@ -77,6 +79,7 @@ jobs:
             flatpak.json
 
       - name: Get current Flatpak version metadata
+        if: github.event_name != 'workflow_dispatch' || inputs.to-patch == 'all' || startsWith(inputs.to-patch, 'flatpak')
         id: flatpak
         run: |
           echo "current=$(cat dist/flatpak.json | jq -c '.')" >> $GITHUB_OUTPUT
@@ -227,7 +230,7 @@ jobs:
     needs: check
     if: >-
       inputs.to-patch == 'flatpak-thorium' ||
-      needs.check.outputs.flatpak-thorium != fromJSON(needs.check.outputs.flatpak || '{}').thorium
+      (inputs.to-patch == 'all' && needs.check.outputs.flatpak-thorium != fromJSON(needs.check.outputs.flatpak || '{}').thorium)
     name: Build Thorium
     uses: ./.github/workflows/.flatpak-build.yaml
     secrets: inherit
@@ -246,7 +249,7 @@ jobs:
     needs: check
     if: >-
       inputs.to-patch == 'flatpak-beeper' ||
-      fromJSON(needs.check.outputs.flatpak-beeper || '{}').fingerprint != fromJSON(needs.check.outputs.flatpak || '{}').beeper
+      (inputs.to-patch == 'all' && fromJSON(needs.check.outputs.flatpak-beeper || '{}').fingerprint != fromJSON(needs.check.outputs.flatpak || '{}').beeper)
     name: Build Beeper (Nightly)
     uses: ./.github/workflows/.flatpak-build.yaml
     secrets: inherit
@@ -263,7 +266,7 @@ jobs:
     needs: check
     if: >-
       inputs.to-patch == 'flatpak-claude' ||
-      fromJSON(needs.check.outputs.flatpak-claude || '{}').fingerprint != fromJSON(needs.check.outputs.flatpak || '{}').claude
+      (inputs.to-patch == 'all' && fromJSON(needs.check.outputs.flatpak-claude || '{}').fingerprint != fromJSON(needs.check.outputs.flatpak || '{}').claude)
     name: Build Claude Desktop
     uses: ./.github/workflows/.flatpak-build.yaml
     secrets: inherit
