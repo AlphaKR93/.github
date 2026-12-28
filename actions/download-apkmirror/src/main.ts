@@ -1,7 +1,7 @@
 import * as actions from "@actions/core";
 import { getExecOutput } from "@actions/exec";
 import { type CheerioAPI, load } from "cheerio";
-import { get } from "./_bypass";
+import { invpwGet } from "./_bypass";
 
 import { ApkMirror } from "./provider";
 
@@ -81,7 +81,7 @@ async function main() {
       const extractor = new RegExp(actions.getInput("version-regex", { required: true }));
 
       actions.info(`Retrieving latest version from ApkMirror: ${application.listUrl}`);
-      const response = await get(session, application.listUrl);
+      const response = await invpwGet(session, application.listUrl);
 
       const latest = extractAppRowLinks(application, response)
         .filter(({ href }) => href.startsWith(application.versionHrefPrefix))
@@ -95,7 +95,7 @@ async function main() {
       throw new Error("`version` must be set unless it is fetched from ApkMirror");
 
     actions.info(`Retrieving version template from ApkMirror: ${application.listUrl}`);
-    const response = await get(session, application.listUrl);
+    const response = await invpwGet(session, application.listUrl);
     const links = extractAppRowLinks(application, response);
 
     const exact = links.find(filterExact(version));
@@ -115,7 +115,10 @@ async function main() {
     const retrieveVersionPage = async (session: Session, href: string) => {
       actions.info(`- ${href}`);
 
-      const html = await get(session, href);
+      const html = await invpwGet(session, href).catch((err: Error) => {
+        actions.warning(err.message);
+        return null;
+      });
       if (html && !html.includes("Not Found") && !html.includes("404 Whoops"))
         return html;
       else
@@ -140,7 +143,7 @@ async function main() {
     while (pageNum++ <= 10 && ((!lastPage && pageNum <= 2) || pageNum <= lastPage!)) {
       if (fetched && pageNum === 1) continue; // Skip page 1 since we already searched via getVersionHref
 
-      let content: string | CheerioAPI = await get(session, pageNum === 1 ? application.listUrl : `${host}/page/${pageNum}/?${query}`);
+      let content: string | CheerioAPI = await invpwGet(session, pageNum === 1 ? application.listUrl : `${host}/page/${pageNum}/?${query}`);
 
       if (!lastPage) {
         if (pageNum > 2) throw new Error("Last page number not set");
@@ -211,7 +214,7 @@ async function main() {
 
   const downloadHref = await (async () => {
     actions.info(`- ${variantHref}`);
-    let response = await get(session, variantHref);
+    let response = await invpwGet(session, variantHref);
 
     const allDlBtns = extractHrefs(response, "a.downloadButton");
     const dlBtnHref = matchedType === "BUNDLE"
@@ -225,7 +228,7 @@ async function main() {
 
   const finalHref = await (async () => {
     actions.info(`- ${downloadHref}`);
-    const response = await get(session, downloadHref);
+    const response = await invpwGet(session, downloadHref);
 
     const finalHref = decodeAmp(extractHrefs(response, "a#download-link")[0] ?? "");
     if (!finalHref)
@@ -257,7 +260,7 @@ async function main() {
       }
 
       actions.startGroup("Turnstile token generation");
-      let fs = await get(session, versionHref);
+      let fs = await invpwGet(session, versionHref);
       actions.debug(fs ?? "{response: null}");
       actions.debug("");
       while (!session.cookies?.includes("cf_clearance")) {
@@ -265,7 +268,7 @@ async function main() {
           throw new Error("Turnstile token generation failed");
         actions.info(`Retrying to generate... (${(turnstileRetries++).toString().padStart(2, '0')}/${TURNSTILE_MAX_RETRIES})`);
         //await sleep(10_000);
-        fs = await get(session, versionHref);
+        fs = await invpwGet(session, versionHref);
         actions.debug(fs ?? "{response: null}");
         actions.debug("");
       }

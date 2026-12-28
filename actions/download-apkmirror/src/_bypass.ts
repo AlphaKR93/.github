@@ -1,30 +1,50 @@
 import { info, warning, debug } from "@actions/core";
+import { getExecOutput } from "@actions/exec";
+import { existsSync } from "node:fs";
+import { readFile } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
 
 
-async function cfBypass(session: Session, url: string, maxRetries: number = 5): Promise<string> {
-  for (let attempt = 1; attempt <= maxRetries; attempt++) {
-    const data = await fetch(`http://localhost:8000/html?url=${encodeURI(url)}`);
-    const cookies_ = await fetch(`http://localhost:8000/cookies?url=${encodeURI(url)}`);
+const ENDPOINT_FILE = "/tmp/invpw-ws-endpoint.txt";
+const VENV_PYTHON = "/tmp/invpw-venv/bin/python";
+const HELPER = fileURLToPath(new URL("../helper/invpw_render.py", import.meta.url));
 
-    if (data.ok && cookies_.ok) {
-      const text = await data.text();
-      const meta = await cookies_.json();
-      info(`[+] Cloudflare bypass succeeded: ${Object.entries(data.headers.keys())}`);
-      debug(text);
-      debug(JSON.stringify(meta));
-      session.cookies = Object.entries(meta.cookies!).map(([k, v]) => `${k}: ${v}`).join('; ');
-      session.userAgent = data.headers.get("x-cf-bypasser-user-agent")!;
-      return text;
-    }
+interface Rendered {
+  html?: string;
+  cookies?: string;
+  user_agent?: string;
+  status?: number;
+  title?: string;
+}
 
-    warning(`[!] Cloudflare bypass attempt ${attempt}/${maxRetries} failed: ${url}`);
-    await sleep(10_000);
+// invisible-playwright render request, used as the Cloudflare bypass
+export async function invpwGet(session: Session, url: string): Promise<string> {
+  const endpoint = process.env.INVPW_WS || (await readFile(ENDPOINT_FILE, "utf8").catch(() => "")).trim();
+  if (!endpoint)
+    throw new Error(`invisible-playwright endpoint missing (${ENDPOINT_FILE})`);
+  if (!existsSync(HELPER))
+    throw new Error(`invisible-playwright helper missing: ${HELPER}`);
+
+  const python = existsSync(VENV_PYTHON) ? VENV_PYTHON : "python3";
+  const proxy = "";
+  const result = await getExecOutput(python, [HELPER, endpoint, url, proxy, session.cookies], {
+    silent: true,
+    ignoreReturnCode: true,
+  });
+  if (result.exitCode !== 0) {
+    warning(result.stderr.replace(/^/gm, "    "));
+    throw new Error(`invisible-playwright helper failed (exit ${result.exitCode}): ${url}`);
   }
 
-  throw new Error(`Cloudflare bypass failed after ${maxRetries} attempts: ${url}`);
-}
+  const rendered: Rendered = JSON.parse(result.stdout);
+  debug(JSON.stringify({ ...rendered, html: undefined }));
+  if ((rendered.status ?? 0) >= 400)
+    throw new Error(`invisible-playwright HTTP ${rendered.status}${rendered.title ? ` (title: ${rendered.title})` : ""} for ${url}`);
+  if (!rendered.html)
+    throw new Error(`invisible-playwright returned empty HTML for ${url}`);
 
-export async function get(session: Session, url: string, maxRetries: number = 5): Promise<string> {
-  return await cfBypass(session, url, maxRetries);
+  info(`[+] Cloudflare bypass succeeded: ${url}`);
+  if (rendered.cookies) session.cookies = rendered.cookies;
+  if (rendered.user_agent) session.userAgent = rendered.user_agent;
+  return rendered.html;
 }
-
