@@ -12,7 +12,7 @@ async function cfBypass(session: Session, url: string, maxRetries: number = 5): 
       info(`[+] Cloudflare bypass succeeded: ${Object.entries(data.headers.keys())}`);
       debug(text);
       debug(JSON.stringify(meta));
-      session.cookies = meta.cookies!;
+      session.cookies = Object.entries(meta.cookies!).map(([k, v]) => `${k}: ${v}`).join('; ');
       session.userAgent = data.headers.get("x-cf-bypasser-user-agent")!;
       return text;
     }
