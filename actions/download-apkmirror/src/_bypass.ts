@@ -4,12 +4,15 @@ import { info, warning, debug } from "@actions/core";
 async function cfBypass(session: Session, url: string, maxRetries: number = 5): Promise<string> {
   for (let attempt = 1; attempt <= maxRetries; attempt++) {
     const data = await fetch(`http://localhost:8000/html?url=${encodeURI(url)}`);
+    const cookies_ = await fetch(`http://localhost:8000/cookies?url=${encodeURI(url)}`);
 
-    if (data.ok) {
+    if (data.ok && cookies_.ok) {
       const text = await data.text();
-      info(`[+] Cloudflare bypass succeeded: ${data.headers.keys()}`);
+      const meta = await cookies_.json();
+      info(`[+] Cloudflare bypass succeeded: ${Object.entries(data.headers.keys())}`);
       debug(text);
-      session.cookies = data.headers.get("x-cf-bypasser-cookies")!;
+      debug(JSON.stringify(meta));
+      session.cookies = meta.cookies!;
       session.userAgent = data.headers.get("x-cf-bypasser-user-agent")!;
       return text;
     }
